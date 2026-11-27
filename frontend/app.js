@@ -26,8 +26,6 @@ const selectedFileInfo = document.getElementById('selectedFileInfo');
 const selectedFileName = document.getElementById('selectedFileName');
 const selectedFileSize = document.getElementById('selectedFileSize');
 const clearFileBtn = document.getElementById('clearFileBtn');
-const fileDescription = document.getElementById('fileDescription');
-const fileStatus = document.getElementById('fileStatus');
 const autoRunOnUpload = document.getElementById('autoRunOnUpload');
 const uploadForm = document.getElementById('uploadForm');
 const uploadBtn = document.getElementById('uploadBtn');
@@ -52,8 +50,8 @@ const tableAlert = document.getElementById('tableAlert');
 const editModal = document.getElementById('editModal');
 const editForm = document.getElementById('editForm');
 const editRecordId = document.getElementById('editRecordId');
+const editFileInput = document.getElementById('editFileInput');
 const editFileName = document.getElementById('editFileName');
-const editDescription = document.getElementById('editDescription');
 const editStatus = document.getElementById('editStatus');
 const closeModalBtn = document.getElementById('closeModalBtn');
 const cancelEditBtn = document.getElementById('cancelEditBtn');
@@ -209,9 +207,12 @@ async function checkBackendStatus() {
     const res = await fetch(`${API_BASE_URL}/api/health`);
     const data = await parseJsonResponse(res);
     if (res.ok && data.status === 'online') {
-      if (data.supabaseConnected) {
-        statusText.textContent = 'Backend & Supabase Online';
+      if (data.supabaseConnected && data.workerConnected) {
+        statusText.textContent = 'Backend, Worker & Supabase Online';
         backendStatus.querySelector('.pulse-dot').style.background = '#10b981';
+      } else if (data.supabaseConnected) {
+        statusText.textContent = 'Backend & Supabase Online (Worker Offline)';
+        backendStatus.querySelector('.pulse-dot').style.background = '#f59e0b';
       } else {
         statusText.textContent = 'Backend Online (SQL Setup Pending)';
         backendStatus.querySelector('.pulse-dot').style.background = '#f59e0b';
@@ -239,8 +240,6 @@ function handleFileSelection(file) {
 
 function resetFileInput() {
   fileInput.value = '';
-  fileDescription.value = '';
-  fileStatus.value = 'Pending';
   selectedFileInfo.classList.add('hidden');
   uploadBtn.disabled = true;
 }
@@ -285,8 +284,6 @@ uploadForm.addEventListener('submit', async (e) => {
 
   const formData = new FormData();
   formData.append('file', file);
-  formData.append('description', fileDescription.value.trim());
-  formData.append('process_status', fileStatus.value);
   formData.append('uploaded_by', currentUserEmail);
   formData.append('auto_run', autoRunOnUpload?.checked ? 'true' : 'false');
 
@@ -494,13 +491,20 @@ async function handleDeleteRecord(id, btn) {
 
 function openEditModal(record) {
   editRecordId.value = record.id;
+  editFileInput.value = '';
   editFileName.value = record.file_name || '';
-  editDescription.value = record.description || '';
   editStatus.value = record.process_status || 'Pending';
   editModal.classList.remove('hidden');
 }
 
+editFileInput.addEventListener('change', (e) => {
+  if (e.target.files && e.target.files[0]) {
+    editFileName.value = e.target.files[0].name;
+  }
+});
+
 function closeEditModal() {
+  editFileInput.value = '';
   editModal.classList.add('hidden');
 }
 
@@ -519,14 +523,16 @@ editForm.addEventListener('submit', async (e) => {
     saveEditBtn.disabled = true;
     editSpinner.classList.remove('hidden');
 
+    const formData = new FormData();
+    formData.append('file_name', editFileName.value.trim());
+    formData.append('process_status', editStatus.value);
+    if (editFileInput.files && editFileInput.files[0]) {
+      formData.append('file', editFileInput.files[0]);
+    }
+
     const res = await fetch(`${API_BASE_URL}/api/files/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        file_name: editFileName.value.trim(),
-        description: editDescription.value.trim(),
-        process_status: editStatus.value,
-      }),
+      body: formData,
     });
 
     const data = await parseJsonResponse(res);

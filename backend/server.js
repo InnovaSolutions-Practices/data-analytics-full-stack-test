@@ -15,6 +15,7 @@ dotenv.config({ path: path.join(__dirname, '.env') });
 const app = express();
 const PORT = process.env.PORT || 5000;
 const BUCKET_NAME = process.env.SUPABASE_BUCKET || 'files';
+const WORKER_URL = (process.env.WORKER_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const VALID_STATUSES = ['Pending', 'Running', 'Completed'];
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const hasBuiltFrontend = fs.existsSync(path.join(PUBLIC_DIR, 'index.html'));
@@ -29,6 +30,7 @@ if (hasBuiltFrontend) {
 // In-memory fallback caches (keeps UI functional if Supabase tables are not created yet)
 let memoryFiles = [];
 let memoryUsers = [];
+const memoryFileBuffers = new Map();
 
 // Multer in-memory storage
 const upload = multer({
@@ -120,6 +122,41 @@ async function insertFileToSupabase(newRecord) {
 }
 
 /**
+ * Helper: upload a Multer file buffer to Supabase Storage and return storage metadata
+ */
+async function uploadFileToStorage(file) {
+  const timestamp = Date.now();
+  const sanitizedFileName = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+  const storagePath = `${timestamp}_${sanitizedFileName}`;
+  let publicUrl = '';
+
+  try {
+    const { data: storageData, error: storageErr } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(storagePath, file.buffer, {
+        contentType: file.mimetype,
+        upsert: false,
+      });
+
+    if (!storageErr && storageData) {
+      const { data: urlData } = supabase.storage
+        .from(BUCKET_NAME)
+        .getPublicUrl(storagePath);
+      publicUrl = urlData?.publicUrl || '';
+    }
+  } catch (e) {
+    console.warn('Storage bucket note:', e.message);
+  }
+
+  return {
+    storagePath,
+    publicUrl,
+    mimeType: file.mimetype || 'application/octet-stream',
+    sizeBytes: file.size,
+  };
+}
+
+/**
  * Helper: update a file record in Supabase
  */
 async function updateFileInSupabase(id, updates) {
@@ -141,11 +178,15 @@ async function updateFileInSupabase(id, updates) {
       dbRecord = normalizeFileRecord(data);
     } else if (error?.message && /column/i.test(error.message)) {
       schemaUpgradeNeeded = true;
-      // Retry with only file_name if extra columns haven't been added yet
-      if (updates.file_name) {
+      // Retry with base columns if extended columns haven't been added yet
+      const baseUpdates = {};
+      for (const key of ['file_name', 'storage_path', 'file_url', 'mime_type', 'size_bytes']) {
+        if (updates[key] !== undefined) baseUpdates[key] = updates[key];
+      }
+      if (Object.keys(baseUpdates).length > 0) {
         const { data: baseData, error: baseError } = await supabase
           .from('files')
-          .update({ file_name: updates.file_name })
+          .update(baseUpdates)
           .eq('id', id)
           .select()
           .single();
@@ -342,29 +383,8 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     const requestedStatus = (req.body?.process_status || 'Pending').trim();
     const processStatus = VALID_STATUSES.includes(requestedStatus) ? requestedStatus : 'Pending';
 
-    const timestamp = Date.now();
-    const sanitizedFileName = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const storagePath = `${timestamp}_${sanitizedFileName}`;
-
     // Upload to Supabase Storage Bucket if available
-    let publicUrl = '';
-    try {
-      const { data: storageData, error: storageErr } = await supabase.storage
-        .from(BUCKET_NAME)
-        .upload(storagePath, file.buffer, {
-          contentType: file.mimetype,
-          upsert: false,
-        });
-
-      if (!storageErr && storageData) {
-        const { data: urlData } = supabase.storage
-          .from(BUCKET_NAME)
-          .getPublicUrl(storagePath);
-        publicUrl = urlData?.publicUrl || '';
-      }
-    } catch (e) {
-      console.warn('Storage bucket note:', e.message);
-    }
+    const { storagePath, publicUrl, mimeType, sizeBytes } = await uploadFileToStorage(file);
 
     const now = new Date().toISOString();
     const newRecord = normalizeFileRecord({
@@ -372,8 +392,8 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       file_name: file.originalname,
       storage_path: storagePath,
       file_url: publicUrl || null,
-      mime_type: file.mimetype || 'application/octet-stream',
-      size_bytes: file.size,
+      mime_type: mimeType,
+      size_bytes: sizeBytes,
       description,
       process_status: processStatus,
       uploaded_by: uploadedBy,
@@ -383,6 +403,11 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 
     const { savedToSupabase, record, schemaUpgradeNeeded, error: insertError } = await insertFileToSupabase(newRecord);
     upsertMemoryFile(record);
+    memoryFileBuffers.set(record.id, {
+      buffer: file.buffer,
+      fileName: file.originalname,
+      mimeType,
+    });
 
     // Optional: auto-run backend process immediately on upload and update Supabase
     const autoRun = req.body?.auto_run === 'true' || req.body?.auto_run === true;
@@ -416,9 +441,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 });
 
 /**
- * PUT /api/files/:id - Update process / record details in Supabase
+ * PUT /api/files/:id - Update file or record details in Supabase
  */
-app.put('/api/files/:id', async (req, res) => {
+app.put('/api/files/:id', upload.single('file'), async (req, res) => {
   try {
     const { id } = req.params;
     const { file_name, description, process_status } = req.body || {};
@@ -439,6 +464,43 @@ app.put('/api/files/:id', async (req, res) => {
     }
     if (typeof process_status === 'string' && VALID_STATUSES.includes(process_status.trim())) {
       updates.process_status = process_status.trim();
+    }
+
+    if (req.file) {
+      // Remove previous file object from Supabase Storage if present
+      try {
+        let oldStoragePath = memoryFiles.find((f) => f.id === id)?.storage_path || null;
+        if (!oldStoragePath) {
+          const { data: existing } = await supabase
+            .from('files')
+            .select('storage_path')
+            .eq('id', id)
+            .maybeSingle();
+          oldStoragePath = existing?.storage_path || null;
+        }
+        if (oldStoragePath) {
+          await supabase.storage.from(BUCKET_NAME).remove([oldStoragePath]);
+        }
+      } catch (e) {
+        console.warn('Old storage cleanup note:', e.message);
+      }
+
+      const { storagePath, publicUrl, mimeType, sizeBytes } = await uploadFileToStorage(req.file);
+      updates.storage_path = storagePath;
+      updates.file_url = publicUrl || null;
+      updates.mime_type = mimeType;
+      updates.size_bytes = sizeBytes;
+      if (updates.description === undefined) {
+        updates.description = '';
+      }
+      if (!updates.file_name) {
+        updates.file_name = req.file.originalname;
+      }
+      memoryFileBuffers.set(id, {
+        buffer: req.file.buffer,
+        fileName: updates.file_name,
+        mimeType,
+      });
     }
 
     const { savedToSupabase, schemaUpgradeNeeded, dbRecord, error } = await updateFileInSupabase(id, updates);
@@ -463,7 +525,9 @@ app.put('/api/files/:id', async (req, res) => {
     return res.status(200).json({
       success: true,
       message: savedToSupabase
-        ? 'Record updated in Supabase successfully'
+        ? req.file
+          ? 'File replaced and updated in Supabase successfully'
+          : 'Record updated in Supabase successfully'
         : 'Record updated in local cache',
       savedToSupabase,
       schemaUpgradeNeeded,
@@ -476,7 +540,55 @@ app.put('/api/files/:id', async (req, res) => {
 });
 
 /**
- * Helper: run backend service process on a single record and update Supabase
+ * Helper: call Python FastAPI analytics worker to inspect file contents
+ */
+async function analyzeWithWorker(existing) {
+  try {
+    let buffer = memoryFileBuffers.get(existing.id)?.buffer || null;
+
+    if (!buffer && existing.storage_path && isSupabaseConfigured) {
+      const { data: downloaded, error: dlError } = await supabase.storage
+        .from(BUCKET_NAME)
+        .download(existing.storage_path);
+      if (!dlError && downloaded) {
+        buffer = Buffer.from(await downloaded.arrayBuffer());
+      }
+    }
+
+    if (!buffer) {
+      return { workerUsed: false, summary: null, analytics: null };
+    }
+
+    const formData = new FormData();
+    const blob = new Blob([buffer], { type: existing.mime_type || 'application/octet-stream' });
+    formData.append('file', blob, existing.file_name || 'file');
+    formData.append('file_name', existing.file_name || 'file');
+    formData.append('mime_type', existing.mime_type || 'application/octet-stream');
+
+    const response = await fetch(`${WORKER_URL}/analyze`, {
+      method: 'POST',
+      body: formData,
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      return { workerUsed: false, summary: null, analytics: null };
+    }
+
+    const payload = await response.json();
+    return {
+      workerUsed: Boolean(payload?.success),
+      summary: payload?.summary || null,
+      analytics: payload?.analytics || null,
+    };
+  } catch (err) {
+    console.warn('Analytics worker note:', err.message);
+    return { workerUsed: false, summary: null, analytics: null };
+  }
+}
+
+/**
+ * Helper: run backend + analytics worker process on a single record and update Supabase
  */
 async function runProcessOnRecord(existing) {
   await updateFileInSupabase(existing.id, {
@@ -484,10 +596,11 @@ async function runProcessOnRecord(existing) {
     updated_at: new Date().toISOString(),
   });
 
+  const { workerUsed, summary, analytics } = await analyzeWithWorker(existing);
   const completedAt = new Date().toISOString();
-  const processNote = existing.description
-    ? existing.description
-    : `Processed by backend service at ${new Date(completedAt).toLocaleTimeString()}`;
+  const processNote = summary
+    || existing.description
+    || `Processed by backend service at ${new Date(completedAt).toLocaleTimeString()}`;
 
   const finalUpdates = {
     process_status: 'Completed',
@@ -504,7 +617,7 @@ async function runProcessOnRecord(existing) {
   });
   upsertMemoryFile(updatedRecord);
 
-  return { updatedRecord, savedToSupabase, schemaUpgradeNeeded };
+  return { updatedRecord, savedToSupabase, schemaUpgradeNeeded, workerUsed, analytics };
 }
 
 /**
@@ -568,7 +681,7 @@ app.post('/api/files/:id/run', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Record not found' });
     }
 
-    const { updatedRecord, savedToSupabase, schemaUpgradeNeeded } = await runProcessOnRecord(existing);
+    const { updatedRecord, savedToSupabase, schemaUpgradeNeeded, workerUsed, analytics } = await runProcessOnRecord(existing);
 
     return res.status(200).json({
       success: true,
@@ -577,6 +690,8 @@ app.post('/api/files/:id/run', async (req, res) => {
         : `Process completed for "${updatedRecord.file_name}" (local cache)`,
       savedToSupabase,
       schemaUpgradeNeeded,
+      workerUsed,
+      analytics,
       file: updatedRecord,
     });
   } catch (err) {
@@ -616,6 +731,7 @@ app.delete('/api/files/:id', async (req, res) => {
     }
 
     memoryFiles = memoryFiles.filter((f) => f.id !== id);
+    memoryFileBuffers.delete(id);
 
     return res.status(200).json({
       success: true,
@@ -652,11 +768,25 @@ app.get('/api/health', async (req, res) => {
     supabaseNotice = 'Supabase credentials are not configured';
   }
 
+  let workerConnected = false;
+  try {
+    const workerRes = await fetch(`${WORKER_URL}/health`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    if (workerRes.ok) {
+      const workerData = await workerRes.json();
+      workerConnected = workerData?.status === 'online';
+    }
+  } catch {
+    workerConnected = false;
+  }
+
   res.json({
     status: 'online',
     supabaseConfigured: isSupabaseConfigured,
     supabaseConnected,
     supabaseNotice,
+    workerConnected,
   });
 });
 

@@ -97,7 +97,7 @@
           <div class="mini-logo">📁</div>
           <div>
             <h3>File Storage & Process Portal</h3>
-            <span class="sub-text">Backend Services Connected to Supabase</span>
+            <span class="sub-text">Backend + Python Analytics Worker + Supabase</span>
           </div>
         </div>
         <div class="nav-actions">
@@ -126,8 +126,8 @@
           <div class="section-title">
             <div class="icon-tag">⬆️</div>
             <div>
-              <h2>Upload File & Store Details</h2>
-              <p>Select a file and add process details to save directly into Supabase</p>
+              <h2>Upload File</h2>
+              <p>Select a file to store directly in Supabase; use Run or Update below if changes are needed</p>
             </div>
           </div>
 
@@ -159,34 +159,13 @@
               <button type="button" id="clearFileBtn" class="remove-btn" title="Clear selection">✕</button>
             </div>
 
-            <!-- Details & Process Status Fields -->
-            <div class="details-grid">
-              <div class="input-group compact-group">
-                <label for="fileDescription">Details / Description</label>
-                <input
-                  type="text"
-                  id="fileDescription"
-                  class="plain-input"
-                  placeholder="e.g., Monthly report or process notes..."
-                />
-              </div>
-              <div class="input-group compact-group">
-                <label for="fileStatus">Initial Status</label>
-                <select id="fileStatus" class="plain-input">
-                  <option value="Pending">Pending</option>
-                  <option value="Running">Running</option>
-                  <option value="Completed">Completed</option>
-                </select>
-              </div>
-            </div>
-
             <label class="auto-run-toggle" for="autoRunOnUpload">
-              <input type="checkbox" id="autoRunOnUpload" checked />
+              <input type="checkbox" id="autoRunOnUpload" />
               <span>Auto-run backend process &amp; update database status to <strong>Completed</strong> upon upload</span>
             </label>
 
             <button type="submit" id="uploadBtn" class="btn-gradient btn-upload" disabled>
-              <span class="btn-text">Upload, Run &amp; Update in Supabase</span>
+              <span class="btn-text">Upload File to Supabase</span>
               <span class="spinner hidden" id="uploadSpinner"></span>
             </button>
           </form>
@@ -342,13 +321,14 @@ CREATE POLICY "Public update logins" ON public.user_logins FOR UPDATE USING (tru
         <input type="hidden" id="editRecordId" />
 
         <div class="input-group">
-          <label for="editFileName">File Name</label>
-          <input type="text" id="editFileName" class="plain-input" required />
+          <label for="editFileInput">Upload New File (Optional)</label>
+          <input type="file" id="editFileInput" class="plain-input" />
+          <span class="file-hint">Choose a new file to replace the existing one, or leave empty to keep it.</span>
         </div>
 
         <div class="input-group">
-          <label for="editDescription">Details / Description</label>
-          <textarea id="editDescription" class="plain-input" rows="3" placeholder="Enter details or process notes..."></textarea>
+          <label for="editFileName">File Name</label>
+          <input type="text" id="editFileName" class="plain-input" required />
         </div>
 
         <div class="input-group">
