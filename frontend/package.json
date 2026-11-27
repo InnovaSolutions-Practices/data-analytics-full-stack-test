@@ -1,0 +1,14 @@
+{
+  "name": "supabase-frontend",
+  "version": "1.0.0",
+  "description": "Frontend file upload page linked with Supabase database",
+  "scripts": {
+    "dev": "vite --port 3000 --open",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
+
