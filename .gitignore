@@ -1,23 +1,9 @@
-# Dependencies
-node_modules/
-*/node_modules/
-
-# Environment variables & secrets (NEVER commit secrets!)
+# Environment files
 .env
-*/.env
-*.env.local
+frontend/.env
+backend/.env
 
-# Build output
-dist/
-*/dist/
-
-# OS and IDE files
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-
-# Logs
-*.log
-npm-debug.log*
-
+# Dependencies & build output
+frontend/node_modules/
+frontend/dist/
+backend/node_modules/
