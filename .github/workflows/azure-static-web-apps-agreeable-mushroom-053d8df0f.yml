@@ -23,7 +23,8 @@ jobs:
         id: builddeploy
         uses: Azure/static-web-apps-deploy@v1
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        VITE_READ_API_URL: https://rapidinsightcontainerapp.wonderfulmeadow-381e668b.eastus.azurecontainerapps.io
+        VITE_WRITE_API_URL: https://rapidinsight-write-app.wonderfulmeadow-381e668b.eastus.azurecontainerapps.io
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_AGREEABLE_MUSHROOM_053D8DF0F }}
           repo_token: ${{ secrets.GITHUB_TOKEN }} # Used for Github integrations (i.e. PR comments)

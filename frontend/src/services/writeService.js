@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'https://rapidinsightcontainerapp.wonderfulmeadow-381e668b.eastus.azurecontainerapps.io';
+const API_URL = import.meta.env.VITE_WRITE_API_URL || 'http://localhost:8002';
 
 /**
  * Upload a new file via the backend WRITE service.

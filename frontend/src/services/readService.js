@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'https://rapidinsightcontainerapp.wonderfulmeadow-381e668b.eastus.azurecontainerapps.io';
+const API_URL = import.meta.env.VITE_READ_API_URL || 'http://localhost:8001';
 
 /**
  * Fetch the list of uploaded file records from the backend READ service.

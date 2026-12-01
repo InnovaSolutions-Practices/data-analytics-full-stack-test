@@ -7,3 +7,5 @@ backend/.env
 frontend/node_modules/
 frontend/dist/
 backend/node_modules/
+backend/read-service/node_modules/
+backend/write-service/node_modules/

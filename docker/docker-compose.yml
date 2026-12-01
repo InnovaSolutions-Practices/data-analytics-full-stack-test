@@ -1,10 +1,19 @@
 services:
-  backend:
+  read-service:
     build:
       context: ../backend
-      dockerfile: ../docker/backend.Dockerfile
+      dockerfile: read-service/Dockerfile
     ports:
       - "8001:8001"
+    env_file:
+      - ../backend/.env
+
+  write-service:
+    build:
+      context: ../backend
+      dockerfile: write-service/Dockerfile
+    ports:
+      - "8002:8002"
     env_file:
       - ../backend/.env
 
@@ -17,4 +26,5 @@ services:
     env_file:
       - ../frontend/.env
     depends_on:
-      - backend
+      - read-service
+      - write-service
