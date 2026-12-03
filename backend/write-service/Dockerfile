@@ -1,9 +1,11 @@
+
 FROM node:22-alpine
 
 WORKDIR /app
 
-COPY write-service/package*.json ./
-RUN npm install
+COPY package*.json ./
+
+RUN npm ci --omit=dev
 
 COPY services ./services
 COPY write-service ./write-service

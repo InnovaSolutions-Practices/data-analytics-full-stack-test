@@ -1,8 +1,9 @@
+
 import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import { listFiles, getFileContent } from '../services/readService.js';
-
+import requireInternalServiceKey from '../services/requireInternalServiceKey.js';
 dotenv.config({ path: new URL('../.env', import.meta.url) });
 
 const app = express();
@@ -22,11 +23,14 @@ app.use(
   })
 );
 
+// Health check
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'read-service' });
 });
-
-app.get('/files', async (_req, res) => {
+app.use('/read', requireInternalServiceKey);
+// Read routes with /read prefix
+app.get('/read/files', async (req, res) => {
+ 
   try {
     const files = await listFiles();
     res.json({ files });
@@ -35,7 +39,7 @@ app.get('/files', async (_req, res) => {
   }
 });
 
-app.get('/files/view/:id', async (req, res) => {
+app.get('/read/files/view/:id', async (req, res) => {
   try {
     const { buffer, mimeType, fileName } = await getFileContent(req.params.id);
     res.setHeader('Content-Type', mimeType);
@@ -46,7 +50,7 @@ app.get('/files/view/:id', async (req, res) => {
   }
 });
 
-app.get('/files/download/:id', async (req, res) => {
+app.get('/read/files/download/:id', async (req, res) => {
   try {
     const { buffer, mimeType, fileName } = await getFileContent(req.params.id);
     res.setHeader('Content-Type', mimeType);

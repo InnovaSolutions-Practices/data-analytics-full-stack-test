@@ -109,17 +109,27 @@ export default function App() {
   const [replaceTarget, setReplaceTarget] = useState(null);
 
   async function loadFiles() {
-    setLoading(true);
-    setError('');
-    try {
-      const list = await fetchFiles();
-      setFiles(list);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
+  setLoading(true);
+  setError('');
+
+  try {
+    const result = await fetchFiles();
+
+     console.log('fetchFiles result:', result);
+  console.log('Is array:', Array.isArray(result));
+
+
+    const list = Array.isArray(result)
+      ? result
+      : result?.files;
+
+    setFiles(Array.isArray(list) ? list : []);
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    setLoading(false);
   }
+}
 
   useEffect(() => {
     loadFiles();

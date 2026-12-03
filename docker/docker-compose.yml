@@ -1,3 +1,4 @@
+
 services:
   read-service:
     build:
@@ -17,6 +18,22 @@ services:
     env_file:
       - ../backend/.env
 
+  gateway:
+    build:
+      context: ../backend
+      dockerfile: gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../backend/.env
+    environment:
+      PORT: 8000
+      READ_SERVICE_URL: http://read-service:8001
+      WRITE_SERVICE_URL: http://write-service:8002
+    depends_on:
+      - read-service
+      - write-service
+
   frontend:
     build:
       context: ../frontend
@@ -26,5 +43,4 @@ services:
     env_file:
       - ../frontend/.env
     depends_on:
-      - read-service
-      - write-service
+      - gateway

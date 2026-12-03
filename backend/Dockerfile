@@ -3,10 +3,11 @@ FROM node:22-alpine
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm install
 
-COPY . .
+RUN npm ci --omit=dev
 
-EXPOSE 8001
+COPY gateway ./gateway
 
-CMD ["npm", "start"]
+EXPOSE 8000
+
+CMD ["node", "gateway/server.js"]
